@@ -29,6 +29,9 @@ def _parse_version(v_str):
     # pre-release/dev 태그가 있으면 stable이 아님
     if re.search(r"(a|b|rc|alpha|beta|dev|post)\d*$", v_str, re.IGNORECASE):
         return None
+    # 구분자 뒤 태그 + '.' 구분 숫자(예: 1.2.0-rc.1)도 pre-release
+    if re.search(r"[-_](a|b|rc|alpha|beta|dev|post)\b", v_str, re.IGNORECASE):
+        return None
     parts = []
     for p in v_str.split("."):
         m = re.match(r"(\d+)", p)
@@ -64,4 +67,7 @@ def is_newer(latest, installed):
     lv, iv = _parse_version(latest), _parse_version(installed)
     if not lv or not iv:
         return False
+    n = max(len(lv), len(iv))
+    lv = lv + (0,) * (n - len(lv))
+    iv = iv + (0,) * (n - len(iv))
     return lv > iv

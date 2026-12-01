@@ -245,7 +245,12 @@ def apply_rename(plan, log=None):
             log(f"[건너뜀 - 대상 이미 존재] {os.path.basename(old_path)}")
             skipped += 1
             continue
-        os.rename(old_path, new_path)
+        try:
+            os.rename(old_path, new_path)
+        except OSError as e:
+            log(f"[건너뜀 - 리네임 실패] {os.path.basename(old_path)} -> {os.path.basename(new_path)}: {e}")
+            skipped += 1
+            continue
         log(f"[리네임] {os.path.basename(old_path)} -> {os.path.basename(new_path)}")
         applied += 1
     return applied, skipped

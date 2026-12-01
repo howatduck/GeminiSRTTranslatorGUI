@@ -41,6 +41,18 @@ def test_json_settings_roundtrip_and_casts(tmp_path):
     assert s2.value("num_str", 0, type=int) == 42
 
 
+def test_json_settings_relative_path_no_dir(tmp_path, monkeypatch):
+    """디렉터리 없는 상대 경로(settings.json)도 저장·재로드돼야 한다."""
+    from app_tk.settings import JsonSettings
+
+    monkeypatch.chdir(tmp_path)
+    s = JsonSettings("Org", "App", path="settings.json")
+    s.setValue("batch_size", 123)
+    assert (tmp_path / "settings.json").is_file()
+    s2 = JsonSettings("Org", "App", path="settings.json")
+    assert s2.value("batch_size", 0, type=int) == 123
+
+
 def test_json_settings_migrates_qsettings_ini(tmp_path, monkeypatch):
     from app_tk.settings import JsonSettings
 

@@ -172,7 +172,9 @@ class JsonSettings:
 
     def sync(self):
         try:
-            os.makedirs(os.path.dirname(self._path), exist_ok=True)
+            parent = os.path.dirname(self._path)
+            if parent:
+                os.makedirs(parent, exist_ok=True)
             tmp = self._path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(self._data, f, ensure_ascii=False, indent=1)

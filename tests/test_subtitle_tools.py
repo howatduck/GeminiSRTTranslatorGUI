@@ -89,6 +89,19 @@ def test_apply_rename(tmp_path):
     assert not (d / "a.srt").exists()  # 적용된 원본은 이동됨
 
 
+def test_apply_rename_continues_after_failure(tmp_path):
+    d = tmp_path / "r"
+    d.mkdir()
+    _touch(d / "b.srt")
+    plan = [(str(d / "missing.srt"), str(d / "x.srt")),  # 원본 없음 -> 실패·건너뜀
+            (str(d / "b.srt"), str(d / "c.srt"))]        # 이후 항목은 계속 적용
+    logs = []
+    applied, skipped = st.apply_rename(plan, log=logs.append)
+    assert applied == 1 and skipped == 1
+    assert (d / "c.srt").exists()
+    assert any("리네임 실패" in m for m in logs)
+
+
 def test_find_pairs(tmp_path):
     d = tmp_path / "p"
     d.mkdir()
