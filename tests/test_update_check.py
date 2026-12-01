@@ -18,6 +18,8 @@ def test_parse_prerelease_is_none():
 def test_parse_version_prerelease_separators():
     # 구분자('-'/'_') 뒤 태그 + '.' 구분 숫자도 pre-release로 걸러낸다
     assert _parse_version("1.2.0-rc.1") is None
+    assert _parse_version("1.2.0-rc_1") is None
+    assert _parse_version("1.2.0_rc_1") is None
     assert _parse_version("1.2.0-rc1") is None
     assert _parse_version("1.2.0_rc1") is None
     assert _parse_version("1.2.0-b.1") is None

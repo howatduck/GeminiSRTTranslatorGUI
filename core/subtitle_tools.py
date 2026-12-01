@@ -248,7 +248,7 @@ def apply_rename(plan, log=None):
         try:
             os.rename(old_path, new_path)
         except OSError as e:
-            log(f"[건너뜀 - 리네임 실패] {os.path.basename(old_path)} -> {os.path.basename(new_path)}: {e}")
+            log(f"[건너뜀 - 리네임 실패] {old_path} -> {new_path}: {e}")
             skipped += 1
             continue
         log(f"[리네임] {os.path.basename(old_path)} -> {os.path.basename(new_path)}")

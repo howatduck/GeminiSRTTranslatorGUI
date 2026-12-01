@@ -30,7 +30,7 @@ def _parse_version(v_str):
     if re.search(r"(a|b|rc|alpha|beta|dev|post)\d*$", v_str, re.IGNORECASE):
         return None
     # 구분자 뒤 태그 + '.' 구분 숫자(예: 1.2.0-rc.1)도 pre-release
-    if re.search(r"[-_](a|b|rc|alpha|beta|dev|post)\b", v_str, re.IGNORECASE):
+    if re.search(r"[-_](a|b|rc|alpha|beta|dev|post)(?=\d|$|[-_.])", v_str, re.IGNORECASE):
         return None
     parts = []
     for p in v_str.split("."):

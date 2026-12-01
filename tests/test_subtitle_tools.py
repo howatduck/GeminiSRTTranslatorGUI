@@ -100,6 +100,8 @@ def test_apply_rename_continues_after_failure(tmp_path):
     assert applied == 1 and skipped == 1
     assert (d / "c.srt").exists()
     assert any("리네임 실패" in m for m in logs)
+    # 실패 로그는 동명 자막 구분을 위해 전체 경로를 남긴다
+    assert any("리네임 실패" in m and str(d) in m for m in logs)
 
 
 def test_find_pairs(tmp_path):
