@@ -67,10 +67,13 @@ def fetch_latest_version(timeout=REQUEST_TIMEOUT):
             if v:
                 versions.append((v, v_str))
         if versions:
-            # is_newer()와 같은 기준(0 패딩)으로 비교한다
+            # is_newer()와 같은 기준(0 패딩)으로 비교한다. 패딩 후 동률이면
+            # 원본 자리수가 긴 쪽(1.2.0)을 골라 응답 순서와 무관하게
+            # 결정적으로 정한다.
             max_len = max(len(v) for v, _ in versions)
             return max(versions,
-                       key=lambda item: item[0] + (0,) * (max_len - len(item[0])))[1]
+                       key=lambda item: (item[0] + (0,) * (max_len - len(item[0])),
+                                         len(item[0])))[1]
     except Exception:
         pass
     return None

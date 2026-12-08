@@ -135,6 +135,7 @@ class JsonSettings:
         self._app = app
         self._path = path or default_settings_path(org, app)
         self._data = {}
+        self._warned_unserializable = set()
         if os.path.isfile(self._path):
             try:
                 with open(self._path, encoding="utf-8") as f:
@@ -156,21 +157,31 @@ class JsonSettings:
         return _cast(self._data[key], default, type)
 
     def setValue(self, key, val):
+        had_key = key in self._data
+        old_val = self._data.get(key)
         self._data[key] = val
-        self.sync()
+        if not self.sync():
+            # 저장 실패 시 메모리도 원래 상태로 되돌린다 — 디스크와 어긋난
+            # 값을 value()가 계속 돌려주는 일을 막는다.
+            if had_key:
+                self._data[key] = old_val
+            else:
+                self._data.pop(key, None)
 
     def contains(self, key):
         return key in self._data
 
     def remove(self, key):
         if key in self._data:
-            del self._data[key]
-            self.sync()
+            old_val = self._data.pop(key)
+            if not self.sync():
+                self._data[key] = old_val
 
     def allKeys(self):
         return list(self._data.keys())
 
     def sync(self):
+        """디스크에 저장한다. 성공하면 True, 실패하면 False."""
         tmp = self._path + ".tmp"
         try:
             # 직렬화 불가 키는 제외하고 나머지만 저장한다 — 키 하나 때문에
@@ -184,8 +195,17 @@ class JsonSettings:
                     data[key] = val
                 except (TypeError, ValueError, RecursionError):
                     skipped.append(key)
-            if skipped:
-                print(f"[설정 저장 경고] 직렬화 불가 키 제외: {', '.join(skipped)}",
+            # 경고는 키별 1회만 낸다 — 같은 불가 키 때문에 sync 때마다
+            # 경고가 반복되지 않게 한다. 키가 사라지거나 직렬화 가능해지면
+            # 집합에서 빠져, 다시 불가 값이 들어오면 새로 경고한다.
+            self._warned_unserializable.intersection_update(skipped)
+            new_skipped = [k for k in skipped
+                           if k not in self._warned_unserializable]
+            if new_skipped:
+                self._warned_unserializable.update(new_skipped)
+                print("[설정 저장 경고] 직렬화 불가 키 제외"
+                      "(재시작 시 보존되지 않음): "
+                      f"{', '.join(map(str, new_skipped))}",
                       file=sys.stderr)
             payload = json.dumps(data, ensure_ascii=False, indent=1)
             parent = os.path.dirname(self._path)
@@ -194,12 +214,14 @@ class JsonSettings:
             with open(tmp, "w", encoding="utf-8") as f:
                 f.write(payload)
             os.replace(tmp, self._path)
+            return True
         except (OSError, TypeError, ValueError, RecursionError) as e:
             try:
                 os.remove(tmp)
             except OSError:
                 pass
             print(f"[설정 저장 실패] {self._path}: {e}", file=sys.stderr)
+            return False
 
     @property
     def path(self):

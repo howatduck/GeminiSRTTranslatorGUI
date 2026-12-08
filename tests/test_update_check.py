@@ -101,12 +101,31 @@ def test_fetch_latest_version_ignores_malformed_entries(monkeypatch):
 
 
 def test_fetch_latest_version_padded_compare(monkeypatch):
-    """자리수만 다른 동일 버전은 is_newer()와 같은 기준(0 패딩)으로 비교한다."""
+    """자리수만 다른 동일 버전은 is_newer()와 같은 기준(0 패딩)으로 비교하고,
+    동률이면 원본 자리수가 긴 쪽(1.2.0)으로 결정적으로 정한다."""
     update_check = _fake_pypi_response(monkeypatch, {
         "releases": {
             "1.2": [{"yanked": False}],
             "1.2.0": [{"yanked": False}],
         }
     })
-    # 패딩 후 동등하므로 둘 중 어느 쪽이 와도 업데이트 안내 대상이 아니다
-    assert update_check.fetch_latest_version() in ("1.2", "1.2.0")
+    assert update_check.fetch_latest_version() == "1.2.0"
+
+
+def test_fetch_latest_version_tie_break_order_independent(monkeypatch):
+    """동률 tie-break는 releases 응답 순서와 무관하게 같아야 한다."""
+    update_check = _fake_pypi_response(monkeypatch, {
+        "releases": {
+            "1.2.0": [{"yanked": False}],
+            "1.2": [{"yanked": False}],
+        }
+    })
+    assert update_check.fetch_latest_version() == "1.2.0"
+
+
+def test_fetch_latest_version_releases_not_dict(monkeypatch):
+    """releases가 dict가 아니면 조회 실패(None)로 처리한다."""
+    update_check = _fake_pypi_response(monkeypatch, {
+        "releases": ["1.2.3"],
+    })
+    assert update_check.fetch_latest_version() is None

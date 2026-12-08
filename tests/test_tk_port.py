@@ -74,6 +74,78 @@ def test_json_settings_unserializable_value_does_not_raise(tmp_path):
     assert json.loads((tmp_path / "settings.json").read_text(encoding="utf-8")) == {"ok": 1, "later": 2}
 
 
+def test_json_settings_setvalue_failure_restores_memory(tmp_path, monkeypatch):
+    """저장 실패 시 setValue가 메모리도 원래 상태로 되돌려야 한다 —
+    디스크는 이전 값인데 value()만 새 값을 돌려주는 불일치 방지."""
+    from app_tk.settings import JsonSettings
+
+    path = str(tmp_path / "settings.json")
+    s = JsonSettings("Org", "App", path=path)
+    s.setValue("ok", 1)
+
+    def _boom(*args, **kwargs):
+        raise OSError("replace 실패 시뮬레이션")
+
+    monkeypatch.setattr("os.replace", _boom)
+    s.setValue("ok", 2)  # 기존 키 덮어쓰기 실패
+    assert s.value("ok") == 1
+    s.setValue("new", 3)  # 신규 키 추가 실패
+    assert not s.contains("new")
+    assert json.loads((tmp_path / "settings.json").read_text(encoding="utf-8")) == {"ok": 1}
+
+
+def test_json_settings_remove_failure_restores_key(tmp_path, monkeypatch):
+    """저장 실패 시 remove가 삭제한 키를 메모리에 복원해야 한다."""
+    from app_tk.settings import JsonSettings
+
+    path = str(tmp_path / "settings.json")
+    s = JsonSettings("Org", "App", path=path)
+    s.setValue("ok", 1)
+
+    def _boom(*args, **kwargs):
+        raise OSError("replace 실패 시뮬레이션")
+
+    monkeypatch.setattr("os.replace", _boom)
+    s.remove("ok")
+    assert s.contains("ok")
+    assert s.value("ok") == 1
+    assert json.loads((tmp_path / "settings.json").read_text(encoding="utf-8")) == {"ok": 1}
+
+
+def test_json_settings_unserializable_warns_once_per_key(tmp_path, capsys):
+    """직렬화 불가 키 경고는 키별 1회만 나가고, 키가 빠졌다가 다시
+    불가 값이 되면 새로 경고한다."""
+    from app_tk.settings import JsonSettings
+
+    path = str(tmp_path / "settings.json")
+    s = JsonSettings("Org", "App", path=path)
+    s.setValue("bad", {1, 2})
+    s.setValue("ok", 1)
+    s.sync()
+    err = capsys.readouterr().err
+    assert err.count("[설정 저장 경고]") == 1
+    assert "재시작 시 보존되지 않음" in err
+    # 키를 뺐다가 다시 불가 값을 넣으면 경고가 다시 나간다
+    s.remove("bad")
+    capsys.readouterr()
+    s.setValue("bad", {3, 4})
+    assert capsys.readouterr().err.count("[설정 저장 경고]") == 1
+
+
+def test_json_settings_non_str_unserializable_key_does_not_block(tmp_path):
+    """비str 키의 직렬화 불가 값이 경고 포맷에서 TypeError를 내
+    정상 키 저장까지 전부 막던 회귀를 막는다."""
+    from app_tk.settings import JsonSettings
+
+    path = str(tmp_path / "settings.json")
+    s = JsonSettings("Org", "App", path=path)
+    s.setValue(123, {1, 2})  # 키가 int, 값이 직렬화 불가
+    s.setValue("later", 9)
+    assert json.loads((tmp_path / "settings.json").read_text(encoding="utf-8")) == {"later": 9}
+    # 불가 키는 메모리에만 남는다
+    assert s.value(123) == {1, 2}
+
+
 def test_json_settings_sync_failure_removes_tmp(tmp_path, monkeypatch):
     """쓰기·교체 실패 시 .tmp 잔류 파일을 정리한다."""
     from app_tk.settings import JsonSettings
