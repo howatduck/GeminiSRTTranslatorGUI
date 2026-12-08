@@ -50,13 +50,27 @@ def fetch_latest_version(timeout=REQUEST_TIMEOUT):
             if resp.status != 200:
                 return None
             data = json.loads(resp.read().decode("utf-8"))
+        releases = data.get("releases", {})
+        if not isinstance(releases, dict):
+            return None
         versions = []
-        for v_str in data.get("releases", {}):
+        for v_str, files in releases.items():
+            if not isinstance(files, list):
+                continue
+            # 설치 가능한 파일이 하나라도 있어야 후보가 된다:
+            # 파일 없음·전부 yanked·비정상 항목만 있는 릴리스는 제외
+            usable = [f for f in files
+                      if isinstance(f, dict) and not f.get("yanked", False)]
+            if not usable:
+                continue
             v = _parse_version(v_str)
             if v:
                 versions.append((v, v_str))
         if versions:
-            return max(versions)[1]
+            # is_newer()와 같은 기준(0 패딩)으로 비교한다
+            max_len = max(len(v) for v, _ in versions)
+            return max(versions,
+                       key=lambda item: item[0] + (0,) * (max_len - len(item[0])))[1]
     except Exception:
         pass
     return None

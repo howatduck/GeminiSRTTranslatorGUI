@@ -171,16 +171,35 @@ class JsonSettings:
         return list(self._data.keys())
 
     def sync(self):
+        tmp = self._path + ".tmp"
         try:
+            # 직렬화 불가 키는 제외하고 나머지만 저장한다 — 키 하나 때문에
+            # 정상 설정 전체가 저장되지 않는 연쇄 실패를 막는다.
+            # 제외된 키는 메모리에만 남아 세션 중에는 계속 읽힌다.
+            data = {}
+            skipped = []
+            for key, val in self._data.items():
+                try:
+                    json.dumps(val, ensure_ascii=False)
+                    data[key] = val
+                except (TypeError, ValueError, RecursionError):
+                    skipped.append(key)
+            if skipped:
+                print(f"[설정 저장 경고] 직렬화 불가 키 제외: {', '.join(skipped)}",
+                      file=sys.stderr)
+            payload = json.dumps(data, ensure_ascii=False, indent=1)
             parent = os.path.dirname(self._path)
             if parent:
                 os.makedirs(parent, exist_ok=True)
-            tmp = self._path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(self._data, f, ensure_ascii=False, indent=1)
+                f.write(payload)
             os.replace(tmp, self._path)
-        except OSError:
-            pass
+        except (OSError, TypeError, ValueError, RecursionError) as e:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            print(f"[설정 저장 실패] {self._path}: {e}", file=sys.stderr)
 
     @property
     def path(self):

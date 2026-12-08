@@ -53,6 +53,44 @@ def test_json_settings_relative_path_no_dir(tmp_path, monkeypatch):
     assert s2.value("batch_size", 0, type=int) == 123
 
 
+def test_json_settings_unserializable_value_does_not_raise(tmp_path):
+    """직렬화 불가 값(set 등)이 있어도 setValue가 예외를 던지지 않고 .tmp를 남기지 않는다.
+    불가 키만 제외하고 정상 키는 계속 저장돼야 한다 (연쇄 실패 방지)."""
+    from app_tk.settings import JsonSettings
+
+    path = str(tmp_path / "settings.json")
+    s = JsonSettings("Org", "App", path=path)
+    s.setValue("ok", 1)
+    s.setValue("bad", {1, 2, 3})  # json.dump 불가
+    s.setValue("raw", b"\x00\x01")  # bytes도 직렬화 불가 (QByteArray 계열)
+    assert not os.path.exists(path + ".tmp")
+    # 불가 키를 제외한 나머지는 저장된다
+    assert json.loads((tmp_path / "settings.json").read_text(encoding="utf-8")) == {"ok": 1}
+    # 불가 키는 메모리에만 남아 세션 중에는 계속 읽힌다
+    assert s.value("bad") == {1, 2, 3}
+    assert s.value("raw") == b"\x00\x01"
+    # 이후 정상 setValue도 계속 저장된다
+    s.setValue("later", 2)
+    assert json.loads((tmp_path / "settings.json").read_text(encoding="utf-8")) == {"ok": 1, "later": 2}
+
+
+def test_json_settings_sync_failure_removes_tmp(tmp_path, monkeypatch):
+    """쓰기·교체 실패 시 .tmp 잔류 파일을 정리한다."""
+    from app_tk.settings import JsonSettings
+
+    path = str(tmp_path / "settings.json")
+    s = JsonSettings("Org", "App", path=path)
+    s.setValue("ok", 1)
+
+    def _boom(*args, **kwargs):
+        raise OSError("replace 실패 시뮬레이션")
+
+    monkeypatch.setattr("os.replace", _boom)
+    s.sync()  # 예외 없이 조용히 실패해야 한다
+    assert not os.path.exists(path + ".tmp")
+    assert json.loads((tmp_path / "settings.json").read_text(encoding="utf-8")) == {"ok": 1}
+
+
 def test_json_settings_migrates_qsettings_ini(tmp_path, monkeypatch):
     from app_tk.settings import JsonSettings
 
