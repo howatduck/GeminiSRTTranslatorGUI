@@ -13,6 +13,7 @@ import configparser
 import json
 import os
 import sys
+import tempfile
 
 
 def default_settings_path(org, app):
@@ -182,16 +183,18 @@ class JsonSettings:
 
     def sync(self):
         """디스크에 저장한다. 성공하면 True, 실패하면 False."""
-        tmp = self._path + ".tmp"
+        tmp = None
         try:
             # 직렬화 불가 키는 제외하고 나머지만 저장한다 — 키 하나 때문에
             # 정상 설정 전체가 저장되지 않는 연쇄 실패를 막는다.
             # 제외된 키는 메모리에만 남아 세션 중에는 계속 읽힌다.
+            # 키·값을 함께 검증한다 — tuple 같은 불가 키는 값만 검사하면
+            # 통과해 전체 dumps에서 터진다.
             data = {}
             skipped = []
             for key, val in self._data.items():
                 try:
-                    json.dumps(val, ensure_ascii=False)
+                    json.dumps({key: val}, ensure_ascii=False)
                     data[key] = val
                 except (TypeError, ValueError, RecursionError):
                     skipped.append(key)
@@ -211,15 +214,21 @@ class JsonSettings:
             parent = os.path.dirname(self._path)
             if parent:
                 os.makedirs(parent, exist_ok=True)
-            with open(tmp, "w", encoding="utf-8") as f:
+            # 고유 임시 파일 — 같은 경로를 두 인스턴스/스레드가 동시에
+            # sync해도 고정 .tmp 경로 경합으로 서로의 쓰기를 덮지 않는다.
+            fd, tmp = tempfile.mkstemp(
+                dir=parent or ".", prefix=".settings-", suffix=".tmp")
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(payload)
             os.replace(tmp, self._path)
+            tmp = None
             return True
         except (OSError, TypeError, ValueError, RecursionError) as e:
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
+            if tmp is not None:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
             print(f"[설정 저장 실패] {self._path}: {e}", file=sys.stderr)
             return False
 

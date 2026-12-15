@@ -243,11 +243,18 @@ class TranslationWorker(_WorkerBase):
 
         def patched_sleep(seconds):
             if threading.get_ident() == worker_thread_id:
-                end_time = time.time() + seconds
-                while time.time() < end_time:
+                # monotonic: 시스템 시계 역전(NTP 등)에도 대기가 늘지 않는다.
+                # 남은 시간만큼만 자서 0.1초 미만 대기도 과소비하지 않는다.
+                if self.isInterruptionRequested():
+                    raise ForceAbortException("사용자 중단 요청")
+                end_time = time.monotonic() + seconds
+                while True:
+                    remaining = end_time - time.monotonic()
+                    if remaining <= 0:
+                        break
                     if self.isInterruptionRequested():
                         raise ForceAbortException("사용자 중단 요청")
-                    original_sleep(0.1)
+                    original_sleep(min(0.1, remaining))
             else:
                 original_sleep(seconds)
 

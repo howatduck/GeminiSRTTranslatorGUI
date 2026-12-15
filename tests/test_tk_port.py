@@ -994,3 +994,41 @@ def test_on_close_skips_wait_when_fetcher_idle(tmp_path):
     finally:
         if _root_alive(root):
             root.destroy()
+
+
+def test_json_settings_unserializable_key_does_not_block(tmp_path):
+    """tuple 같은 직렬화 불가 키가 있어도 정상 키 저장이 막히지 않는다 —
+    값만 사전 검증하면 불가 키가 전체 dumps에서 터지던 구멍."""
+    from app_tk.settings import JsonSettings
+
+    path = str(tmp_path / "settings.json")
+    s = JsonSettings("Org", "App", path=path)
+    s.setValue((1, 2), "x")
+    s.setValue("ok", 1)
+    assert json.loads((tmp_path / "settings.json").read_text(encoding="utf-8")) == {"ok": 1}
+    assert s.value((1, 2)) == "x"  # 메모리에만 남는다
+
+
+def test_json_settings_sync_uses_unique_tmp_and_cleans_up(tmp_path, monkeypatch):
+    """sync는 고정 .tmp가 아닌 고유 임시 파일을 쓰고 잔류를 남기지 않는다 —
+    같은 경로 동시 sync 경합 방지."""
+    import tempfile as _tempfile
+
+    from app_tk.settings import JsonSettings
+
+    seen = []
+    real_mkstemp = _tempfile.mkstemp
+
+    def _spy(*args, **kwargs):
+        fd, name = real_mkstemp(*args, **kwargs)
+        seen.append(name)
+        return fd, name
+
+    monkeypatch.setattr("app_tk.settings.tempfile.mkstemp", _spy)
+    path = str(tmp_path / "settings.json")
+    s = JsonSettings("Org", "App", path=path)
+    s.setValue("a", 1)
+    s.setValue("b", 2)
+    assert len(seen) == 2 and len(set(seen)) == 2
+    assert all(not os.path.exists(name) for name in seen)
+    assert not list(tmp_path.glob(".settings-*.tmp"))
