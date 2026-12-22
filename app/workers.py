@@ -201,6 +201,10 @@ class TranslationWorker(QThread):
         worker_thread_id = threading.get_ident()
 
         def patched_sleep(seconds):
+            # 표준 time.sleep 계약: 음수는 스레드·취소 여부와 무관하게
+            # ValueError — 호출부 버그를 취소 예외로 덮지 않는다.
+            if seconds < 0:
+                raise ValueError("sleep length must be non-negative")
             if threading.get_ident() == worker_thread_id:
                 # monotonic: 시스템 시계 역전(NTP 등)에도 대기가 늘지 않는다.
                 # 남은 시간만큼만 자서 0.1초 미만 대기도 과소비하지 않는다.

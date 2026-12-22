@@ -1032,3 +1032,62 @@ def test_json_settings_sync_uses_unique_tmp_and_cleans_up(tmp_path, monkeypatch)
     assert len(seen) == 2 and len(set(seen)) == 2
     assert all(not os.path.exists(name) for name in seen)
     assert not list(tmp_path.glob(".settings-*.tmp"))
+
+
+def test_json_settings_fdopen_failure_closes_fd_once(tmp_path, monkeypatch):
+    """os.fdopen 실패 시 fd를 정확히 한 번 닫고 tmp를 남기지 않으며
+    기존 파일과 메모리 롤백이 보존된다."""
+    from app_tk.settings import JsonSettings
+
+    path = str(tmp_path / "settings.json")
+    s = JsonSettings("Org", "App", path=path)
+    s.setValue("a", 1)
+
+    real_close = os.close
+    closed = []
+
+    def _spy_close(fd):
+        closed.append(fd)
+        return real_close(fd)
+
+    def _fail_fdopen(fd, *args, **kwargs):
+        raise OSError("fdopen 실패 주입")
+
+    monkeypatch.setattr("app_tk.settings.os.fdopen", _fail_fdopen)
+    monkeypatch.setattr("app_tk.settings.os.close", _spy_close)
+    s.setValue("b", 2)
+    assert len(closed) == 1
+    assert not list(tmp_path.glob(".settings-*.tmp"))
+    assert json.loads((tmp_path / "settings.json").read_text(encoding="utf-8")) == {"a": 1}
+    assert s.value("b") is None  # 저장 실패 롤백
+
+
+def test_patched_sleep_negative_raises_value_error(monkeypatch):
+    """워커 스레드의 patched_sleep도 표준 time.sleep처럼 음수에
+    ValueError를 던지고, 0은 정상 반환한다."""
+    import app_tk.workers as workers
+    from core.backend import BackendCancelRequested
+
+    results = {}
+
+    class FakeAdapter:
+        def run(self, args, mode=None, cancel_token=None):
+            try:
+                time.sleep(-0.1)
+                results["negative"] = "no-raise"
+            except ValueError:
+                results["negative"] = "ValueError"
+            time.sleep(0)
+            results["zero"] = "ok"
+            raise BackendCancelRequested("done")
+
+    monkeypatch.setattr(workers, "GstAdapter", FakeAdapter)
+    job_queue = queue.Queue()
+    job_queue.put(("in.srt", "Korean", "out.srt", False, None, None))
+    worker = workers.TranslationWorker(["key"], job_queue, {"task_mode": "translate"})
+    finished = threading.Event()
+    worker.finished_signal.connect(finished.set)
+    worker.start()
+    assert finished.wait(timeout=5)
+    worker.join(timeout=5)
+    assert results == {"negative": "ValueError", "zero": "ok"}

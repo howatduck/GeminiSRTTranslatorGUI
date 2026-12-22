@@ -129,7 +129,12 @@ def migrate_qsettings(org, app):
 
 
 class JsonSettings:
-    """QSettings 호환 인터페이스를 가진 JSON 설정 저장소."""
+    """QSettings 호환 인터페이스를 가진 JSON 설정 저장소.
+
+    UI 스레드 전용·단일 인스턴스 계약이다 — 내부 락이 없으므로 다른
+    스레드나 같은 경로의 두 번째 인스턴스와 공유하지 않는다. 공유가
+    필요해지면 setValue→sync→롤백 전 구간을 잠그는 설계가 선행돼야 한다.
+    """
 
     def __init__(self, org, app, path=None):
         self._org = org
@@ -214,12 +219,21 @@ class JsonSettings:
             parent = os.path.dirname(self._path)
             if parent:
                 os.makedirs(parent, exist_ok=True)
-            # 고유 임시 파일 — 같은 경로를 두 인스턴스/스레드가 동시에
-            # sync해도 고정 .tmp 경로 경합으로 서로의 쓰기를 덮지 않는다.
+            # 고유 임시 파일 — 다중 프로세스/인스턴스가 같은 경로에
+            # sync해도 고정 .tmp 경로 충돌로 서로의 쓰기를 덮지 않는다
+            # (인스턴스 내부 동시성은 위 클래스 계약대로 보장하지 않는다).
             fd, tmp = tempfile.mkstemp(
                 dir=parent or ".", prefix=".settings-", suffix=".tmp")
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(payload)
+            # closefd=False로 fd 소유권을 유지해 정확히 한 번만 닫는다 —
+            # fdopen이 실패 단계에 따라 fd를 이미 닫았을 수 있어, 실패
+            # 시 무조건 os.close하면 이중 close 위험이 있다. 닫힌 뒤에야
+            # os.replace/tmp 정리가 Windows에서도 핸들에 막히지 않는다.
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8",
+                               closefd=False) as f:
+                    f.write(payload)
+            finally:
+                os.close(fd)
             os.replace(tmp, self._path)
             tmp = None
             return True
